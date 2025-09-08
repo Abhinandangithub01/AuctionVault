@@ -1,0 +1,63 @@
+pragma circom 2.0.0;
+
+include "circomlib/circuits/poseidon.circom";
+include "circomlib/circuits/comparators.circom";
+
+template SellerVerification() {
+    // Private inputs (seller's credentials)
+    signal private input sellerSecret;       // Seller's private key
+    signal private input kycHash;           // Hash of KYC documents
+    signal private input reputationScore;   // Seller's reputation score
+    signal private input businessLicense;   // Business license hash
+    signal private input taxId;            // Tax ID hash
+    
+    // Public inputs
+    signal input minReputationRequired;     // Minimum reputation needed
+    signal input verificationLevel;        // Required verification level (1-3)
+    signal input auctionCategory;          // Category of items being sold
+    
+    // Outputs
+    signal output sellerCommitment;        // Anonymous seller identity
+    signal output verificationProof;       // Proof of verification status
+    signal output authorizedToSell;        // 1 if authorized, 0 otherwise
+    signal output categoryApproval;        // Category-specific approval
+    
+    // Components
+    component reputationCheck = GreaterEqualThan(32);
+    component sellerHash = Poseidon(5);
+    component verificationHash = Poseidon(4);
+    component categoryHash = Poseidon(3);
+    
+    // Check if seller meets reputation requirements
+    reputationCheck.in[0] <== reputationScore;
+    reputationCheck.in[1] <== minReputationRequired;
+    
+    // Create anonymous seller commitment
+    sellerHash.inputs[0] <== sellerSecret;
+    sellerHash.inputs[1] <== kycHash;
+    sellerHash.inputs[2] <== businessLicense;
+    sellerHash.inputs[3] <== taxId;
+    sellerHash.inputs[4] <== verificationLevel;
+    sellerCommitment <== sellerHash.out;
+    
+    // Generate verification proof
+    verificationHash.inputs[0] <== sellerCommitment;
+    verificationHash.inputs[1] <== reputationScore;
+    verificationHash.inputs[2] <== verificationLevel;
+    verificationHash.inputs[3] <== minReputationRequired;
+    verificationProof <== verificationHash.out;
+    
+    // Category-specific approval
+    categoryHash.inputs[0] <== sellerSecret;
+    categoryHash.inputs[1] <== auctionCategory;
+    categoryHash.inputs[2] <== businessLicense;
+    categoryApproval <== categoryHash.out;
+    
+    // Authorization logic
+    authorizedToSell <== reputationCheck.out;
+    
+    // Constraint: seller must be authorized
+    authorizedToSell === 1;
+}
+
+component main = SellerVerification();

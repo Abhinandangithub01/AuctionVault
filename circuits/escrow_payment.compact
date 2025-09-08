@@ -1,0 +1,65 @@
+pragma circom 2.0.0;
+
+include "circomlib/circuits/poseidon.circom";
+include "circomlib/circuits/comparators.circom";
+
+template EscrowPayment() {
+    // Private inputs
+    signal private input buyerSecret;        // Buyer's private key
+    signal private input sellerSecret;       // Seller's private key
+    signal private input paymentAmount;      // Payment amount
+    signal private input escrowNonce;        // Escrow nonce
+    signal private input releaseCondition;   // Condition for release
+    
+    // Public inputs
+    signal input auctionId;                  // Auction identifier
+    signal input escrowAgent;                // Escrow agent commitment
+    signal input timelock;                   // Payment timelock
+    signal input disputeResolver;            // Dispute resolution hash
+    
+    // Outputs
+    signal output escrowCommitment;          // Escrow contract commitment
+    signal output paymentProof;              // Proof of payment capability
+    signal output releaseHash;               // Hash for payment release
+    signal output validEscrow;               // 1 if escrow is valid
+    
+    // Components
+    component escrowHash = Poseidon(6);
+    component paymentHash = Poseidon(4);
+    component releaseProofHash = Poseidon(5);
+    component amountCheck = GreaterThan(64);
+    
+    // Validate payment amount > 0
+    amountCheck.in[0] <== paymentAmount;
+    amountCheck.in[1] <== 0;
+    validEscrow <== amountCheck.out;
+    
+    // Create escrow commitment
+    escrowHash.inputs[0] <== buyerSecret;
+    escrowHash.inputs[1] <== sellerSecret;
+    escrowHash.inputs[2] <== paymentAmount;
+    escrowHash.inputs[3] <== auctionId;
+    escrowHash.inputs[4] <== escrowAgent;
+    escrowHash.inputs[5] <== timelock;
+    escrowCommitment <== escrowHash.out;
+    
+    // Generate payment proof
+    paymentHash.inputs[0] <== buyerSecret;
+    paymentHash.inputs[1] <== paymentAmount;
+    paymentHash.inputs[2] <== escrowNonce;
+    paymentHash.inputs[3] <== auctionId;
+    paymentProof <== paymentHash.out;
+    
+    // Create release hash
+    releaseProofHash.inputs[0] <== escrowCommitment;
+    releaseProofHash.inputs[1] <== releaseCondition;
+    releaseProofHash.inputs[2] <== disputeResolver;
+    releaseProofHash.inputs[3] <== sellerSecret;
+    releaseProofHash.inputs[4] <== timelock;
+    releaseHash <== releaseProofHash.out;
+    
+    // Constraint: escrow must be valid
+    validEscrow === 1;
+}
+
+component main = EscrowPayment();

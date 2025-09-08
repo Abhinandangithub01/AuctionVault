@@ -1,0 +1,69 @@
+pragma circom 2.0.0;
+
+include "circomlib/circuits/comparators.circom";
+include "circomlib/circuits/poseidon.circom";
+include "circomlib/circuits/bitify.circom";
+
+template AnonymousBidding() {
+    // Private inputs (known only to bidder)
+    signal private input bidderSecret;      // Bidder's secret key
+    signal private input bidAmount;         // Actual bid amount
+    signal private input nonce;             // Random nonce for uniqueness
+    signal private input auctionId;         // Auction identifier
+    
+    // Public inputs (visible to all)
+    signal input minBidAmount;              // Minimum required bid
+    signal input maxBidAmount;              // Maximum allowed bid
+    signal input auctionHash;               // Hash of auction details
+    signal input nullifierHash;             // Prevents double bidding
+    
+    // Outputs
+    signal output bidCommitment;            // Commitment to the bid
+    signal output bidderCommitment;         // Anonymous bidder identity
+    signal output validBid;                 // 1 if bid is valid, 0 otherwise
+    signal output bidProof;                 // Zero-knowledge proof of bid validity
+    
+    // Components for validation
+    component minCheck = GreaterEqualThan(64);
+    component maxCheck = LessEqualThan(64);
+    component bidHash = Poseidon(4);
+    component bidderHash = Poseidon(3);
+    component proofHash = Poseidon(6);
+    
+    // Validate bid amount is within range
+    minCheck.in[0] <== bidAmount;
+    minCheck.in[1] <== minBidAmount;
+    
+    maxCheck.in[0] <== bidAmount;
+    maxCheck.in[1] <== maxBidAmount;
+    
+    // Both conditions must be true for valid bid
+    validBid <== minCheck.out * maxCheck.out;
+    
+    // Create bid commitment (hides actual bid amount)
+    bidHash.inputs[0] <== bidAmount;
+    bidHash.inputs[1] <== bidderSecret;
+    bidHash.inputs[2] <== nonce;
+    bidHash.inputs[3] <== auctionId;
+    bidCommitment <== bidHash.out;
+    
+    // Create anonymous bidder commitment
+    bidderHash.inputs[0] <== bidderSecret;
+    bidderHash.inputs[1] <== auctionHash;
+    bidderHash.inputs[2] <== nullifierHash;
+    bidderCommitment <== bidderHash.out;
+    
+    // Generate zero-knowledge proof
+    proofHash.inputs[0] <== bidCommitment;
+    proofHash.inputs[1] <== bidderCommitment;
+    proofHash.inputs[2] <== validBid;
+    proofHash.inputs[3] <== minBidAmount;
+    proofHash.inputs[4] <== maxBidAmount;
+    proofHash.inputs[5] <== auctionHash;
+    bidProof <== proofHash.out;
+    
+    // Constraint: valid bid must be 1 for proof to be accepted
+    validBid === 1;
+}
+
+component main = AnonymousBidding();
